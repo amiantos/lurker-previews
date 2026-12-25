@@ -1,8 +1,9 @@
 // Copyright (c) 2026 Brad Root
 // SPDX-License-Identifier: MPL-2.0
 
+import dns from 'node:dns';
 import http from 'node:http';
-import type { AddressInfo } from 'node:net';
+import type { AddressInfo, LookupFunction } from 'node:net';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createServer } from './server.js';
 import { superviseContainment } from './selfTest.js';
@@ -74,13 +75,21 @@ describe('listen host', () => {
     expect(superviseContainment).toHaveBeenCalledOnce();
   });
 
-  it('fails an invalid host without starting containment supervision', async () => {
-    // ENOTFOUND with a resolver to ask; EAI_AGAIN where there is none (an offline build).
-    await expect(boot('invalid host!')).rejects.toMatchObject({
-      code: expect.stringMatching(/^(ENOTFOUND|EAI_AGAIN)$/),
-    });
-    expect(server.listening).toBe(false);
-    expect(superviseContainment).not.toHaveBeenCalled();
-    expect(console.log).not.toHaveBeenCalled();
-  });
+  it.each(['ENOTFOUND', 'EAI_AGAIN'])(
+    'fails an invalid host (%s) without starting containment supervision',
+    async (code) => {
+      const host = 'invalid host!';
+      const resolver: { lookup: LookupFunction } = dns;
+      // ENOTFOUND with a resolver to ask; EAI_AGAIN where there is none (an offline build).
+      // The system resolver can retry longer than the test timeout.
+      vi.spyOn(resolver, 'lookup').mockImplementationOnce((hostname, _, callback) => {
+        expect(hostname).toBe(host);
+        setImmediate(callback, Object.assign(new Error(), { code }), []);
+      });
+      await expect(boot(host)).rejects.toMatchObject({ code });
+      expect(server.listening).toBe(false);
+      expect(superviseContainment).not.toHaveBeenCalled();
+      expect(console.log).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -125,7 +125,66 @@ the default used, never `NaN` (which once turned the fetch ceiling off silently)
 The startup log shows the actual bound address, with IPv6 in brackets.
 Restricting the listen host controls inbound access; the outbound containment firewall is still required.
 
+## Nix and NixOS
+
+The flake supports Linux on x86-64 and ARM64, and macOS on Apple silicon.
+From a checkout, `nix build` builds the package.
+`nix flake check -L` runs the package and formatting checks, plus a NixOS VM test on Linux that needs KVM.
+
+To run Lurker and `lurker-previews` on the same NixOS host, import both modules in `flake.nix` alongside your host configuration.
+
+```nix
+{
+  inputs.nixpkgs.url = "nixpkgs/nixos-26.11";
+  inputs.lurker.url = "github:amiantos/lurker";
+  inputs.lurker-previews.url = "github:amiantos/lurker-previews";
+
+  outputs = { nixpkgs, lurker, lurker-previews, ... }: {
+    nixosConfigurations.my-host = nixpkgs.lib.nixosSystem {
+      system = "x86_64-linux";
+      modules = [
+        ./configuration.nix
+        lurker.nixosModules.default
+        lurker-previews.nixosModules.default
+      ];
+    };
+  };
+}
+```
+
+In `configuration.nix`, set Lurker's preview URL from the address and port that `lurker-previews` listens on.
+
+```nix
+{ config, ... }:
+let
+  previews = config.services.lurker-previews;
+in
+{
+  services.lurker = {
+    enable = true;
+    previews.url = "http://${previews.host}:${toString previews.port}";
+  };
+
+  services.lurker-previews = {
+    enable = true;
+    egressFirewall.enable = true;
+  };
+}
+```
+
+Any local process can reach the unauthenticated service, so use a host you trust.
+
+The firewall stops untrusted IRC links from making `lurker-previews` contact local or private services.
+Enable the optional nftables firewall as shown unless you already enforce equivalent [egress containment](#egress-containment).
+Enabling the firewall selects Quad9 by default, but you can set `resolvers` to a custom list or to `null` if the system DNS servers are reachable.
+With the firewall enabled, the self-test probes the service's own listening address and `/health` returns 503 if it can connect.
+
 ## Development
+
+If you use Nix with flakes enabled, run `nix develop` from the repository root.
+This opens a shell with Node.js, npm, FFmpeg and ffprobe.
+Run the commands below in that shell, starting with `npm install` for the project's JavaScript dependencies.
+Type `exit` to leave the shell.
 
 ```sh
 npm install
